@@ -1,0 +1,26 @@
+name: render-video
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "job id"
+        required: true
+      payload:
+        description: "base64 json"
+        required: true
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg and font
+        run: sudo apt-get update -y && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Render and upload
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          JOB: ${{ inputs.job }}
+          PAYLOAD: ${{ inputs.payload }}
+        run: python3 render.py
