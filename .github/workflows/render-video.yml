@@ -10,19 +10,23 @@ on:
         required: true
 jobs:
   render:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install ffmpeg and font
-        run: sudo apt-get update -y && sudo apt-get install -y ffmpeg fonts-dejavu-core python3-pil
-      - name: Check Pillow
-        run: python3 -c "import PIL; print('Pillow', PIL.__version__)" || python3 -m pip install --break-system-packages pillow
+      - name: Install ffmpeg, fonts and Pillow
+        run: |
+          sudo apt-get update -y || true
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core python3-pil
+          ffmpeg -version | head -1
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --break-system-packages pillow
+          python3 -c "import PIL; print('Pillow', PIL.__version__)"
       - name: Render and upload
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          PYTHONUNBUFFERED: "1"
           JOB: ${{ inputs.job }}
           PAYLOAD: ${{ inputs.payload }}
         run: python3 render.py
