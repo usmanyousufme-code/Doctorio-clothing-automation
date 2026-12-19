@@ -9,9 +9,15 @@ Templates (each has its own song, taken from the template videos supplied by the
 Every template shows the pictures of the product (colour pictures first) and a bottom text
 "BUY NOW | CHECK BIO FOR LINK" on every frame. Output: video/<job>.mp4 in the Supabase bucket.
 """
-import base64, json, math, os, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import base64, json, math, os, subprocess, sys, traceback, urllib.error, urllib.parse, urllib.request
+
+def _hook(t, v, tb):
+    traceback.print_exception(t, v, tb)
+    print("RENDER ERROR: %s: %s" % (t.__name__, v), flush=True)
+sys.excepthook = _hook
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 
+import shutil
 W, H, FPS = 720, 1280, 30
 CTA = "BUY NOW  |  CHECK BIO FOR LINK"
 FD = "/usr/share/fonts/truetype/dejavu/"
@@ -73,6 +79,13 @@ def shadow_card(base, box, radius, blur=18, opacity=110):
     ImageDraw.Draw(sh).rounded_rectangle((x0, y0 + 14, x1, y1 + 14), radius, fill=opacity)
     base.paste(Image.new("RGB", (W, H), (0, 0, 0)), (0, 0), sh.filter(ImageFilter.GaussianBlur(blur)))
 
+# ------------------------------------------------------------------ early self-checks (plain messages)
+if not shutil.which("ffmpeg"): sys.exit("ffmpeg is not installed on the GitHub runner (the install step above must succeed).")
+for _f in ("DejaVuSans-Bold.ttf", "DejaVuSerif.ttf"):
+    if not os.path.exists(FD + _f): sys.exit("Font %s is missing on the runner (package fonts-dejavu-core)." % _f)
+for _k in ("JOB", "PAYLOAD"):
+    if not os.environ.get(_k): sys.exit("The workflow did not pass %s to render.py." % _k)
+
 # ------------------------------------------------------------------ job data
 job = os.environ["JOB"]
 cfg = json.loads(base64.b64decode(os.environ["PAYLOAD"]).decode("utf-8"))
@@ -102,6 +115,7 @@ def load_slides():
         imgs.append((imgs[k % len(imgs)][0], "")); k += 1
     return imgs
 
+print('downloading pictures ...', flush=True)
 SL = load_slides()
 N = len(SL)
 SHOP = str(cfg.get("shop", "")).strip() or "Our Shop"
@@ -290,13 +304,14 @@ cmd = ["ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", 
     "-map", "0:v", "-map", "1:a", "-af", f"afade=t=out:st={DUR - 1.2}:d=1.2", "-t", str(DUR),
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
     "-c:a", "aac", "-b:a", "128k", "-shortest", out]
-print("template", TPL, "slides", N, "duration", DUR)
+print("template", TPL, "slides", N, "duration", DUR, "- drawing frames ...", flush=True)
 pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 for n in range(int(DUR * FPS)):
     pr.stdin.write(RENDER(n / FPS).convert("RGB").tobytes())
 pr.stdin.close()
 if pr.wait() != 0: sys.exit("ffmpeg failed")
 
+print('encoding finished, uploading ...', flush=True)
 # upload (legacy JWT keys also need the Authorization header; new sb_secret_ keys use apikey only)
 path = f"video/{job}.mp4"
 headers = {"apikey": sb_key, "Content-Type": "video/mp4", "x-upsert": "true"}
