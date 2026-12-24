@@ -121,8 +121,8 @@ N = len(SL)
 SHOP = str(cfg.get("shop", "")).strip() or "Our Shop"
 PRICE = "Rs " + str(cfg.get("price_num", "")).replace("Rs", "").strip()
 TPL = int(cfg.get("tpl", 1)) if str(cfg.get("tpl", "1")).isdigit() else 1
-TPL = TPL if TPL in (1, 2, 3, 4) else 1
-DUR = {1: 17.0, 2: 20.0, 3: 18.0, 4: 15.0}[TPL]       # = length of the template's song
+TPL = TPL if TPL in (1, 2, 3, 4, 5) else 1
+DUR = {1: 17.0, 2: 20.0, 3: 18.0, 4: 15.0, 5: 15.0}[TPL]       # = length of the template's song
 OUTRO = 2.2
 SEG = (DUR - OUTRO) / N
 TR = 0.5                                              # transition length (s)
@@ -288,7 +288,20 @@ def tpl4(t):
     cta(base)
     return base
 
-RENDER = {1: tpl1, 2: tpl2, 3: tpl3, 4: tpl4}[TPL]
+def tpl5(t):
+    """Bold lookbook: full photo card sliding in, big price band."""
+    i, lt, prev, p = slide_state(t)
+    b = Image.new("RGB", (W, H), (16, 16, 18))
+    cw, ch, z = W - 60, 800, 0.94 + 0.06 * clamp(lt / SEG)
+    if prev is not None: put(b, photo_card(prev, cw, ch, 1.0), (30, 120), 34)
+    put(b, photo_card(i, cw, ch, z), (30 + (1 - ease_out(p)) * W, 120), 34)
+    text(b, (W / 2, 62), SHOP.upper(), font(SANS, 34), (255, 255, 255), "mm")
+    pill(b, (110, 945, W - 110, 1040), (255, 196, 0))
+    text(b, (W / 2, 993), PRICE, font(SANS, 52), (16, 16, 18), "mm")
+    cta(b)
+    return b
+
+RENDER = {1: tpl1, 2: tpl2, 3: tpl3, 4: tpl4, 5: tpl5}[TPL]
 
 # ------------------------------------------------------------------ encode: frames -> ffmpeg (stdin) + the template's song
 audio_in = []
@@ -296,7 +309,9 @@ if cfg.get("music"):
     try: fetch(cfg["music"], f"{work}/song.mp3"); audio_in = ["-i", f"{work}/song.mp3"]
     except Exception as e: print("custom music failed, template song used:", e)
 if not audio_in:
-    local = os.path.join(HERE, "music", f"t{TPL}.m4a")
+    import glob, random
+    own = [f for f in glob.glob(os.path.join(HERE, "music", "*")) if f.lower().endswith((".mp3", ".m4a")) and os.path.basename(f) not in ("t1.m4a", "t2.m4a", "t3.m4a", "t4.m4a")]
+    local = random.choice(own) if own else os.path.join(HERE, "music", f"t{min(TPL, 4)}.m4a")
     if os.path.exists(local): audio_in = ["-i", local]
 if not audio_in: audio_in = ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
 out = f"{work}/{job}.mp4"
