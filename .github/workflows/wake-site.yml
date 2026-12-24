@@ -1,0 +1,64 @@
+name: wake-site
+on:
+  schedule:
+    - cron: '5 10 * * *'    # 3:05 PM Pakistan time (GitHub uses UTC)
+    - cron: '35 10 * * *'   # 3:35 PM backup run
+  workflow_dispatch:        # "Run workflow" button for testing
+concurrency:
+  group: wake-site
+jobs:
+  wake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install browser
+        run: |
+          npm install playwright@1.47.2
+          npx playwright install --with-deps chromium
+      - name: Open the shop and run the queue
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: |
+          cat > wake.js <<'JS'
+          const { chromium } = require('playwright');
+          const site = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          (async () => {
+            if (!site) throw new Error('Add the SITE_URL secret first');
+            const browser = await chromium.launch();
+            const page = await browser.newPage();
+            const open = () => page.goto(site + '/', { waitUntil: 'load', timeout: 90000 })
+              .then(() => sleep(8000)).catch(e => console.log('open failed: ' + e.message));
+            await open();
+            // the shop may be in a sub-folder, so build the address from SITE_URL
+            const url = site + '/wp-admin/admin-ajax.php?action=dda_tick';
+            const start = Date.now();
+            let answers = 0, idle = 0;
+            while (Date.now() - start < 35 * 60000) {
+              try {
+                const text = await page.evaluate(async u => {
+                  const r = await fetch(u + '&t=' + Date.now(),
+                    { credentials: 'same-origin', signal: AbortSignal.timeout(180000) });
+                  return r.text();
+                }, url);
+                const m = text.match(/\{[^{}]*"left"[^{}]*\}/);
+                if (!m) throw new Error('no queue answer (browser check or error page)');
+                const j = JSON.parse(m[0]);
+                answers++;
+                console.log('jobs left: ' + j.left + ', last: ' + j.last);
+                idle = j.left === 0 ? idle + 1 : 0;
+                if (idle >= 4 && Date.now() - start > 5 * 60000) break;
+              } catch (e) {
+                console.log(e.message);
+                await open();
+              }
+              await sleep(30000);
+            }
+            await browser.close();
+            if (!answers) throw new Error('The site never answered. Check SITE_URL and the plugin.');
+          })().catch(e => { console.error(e.message); process.exit(1); });
+          JS
+          node wake.js
