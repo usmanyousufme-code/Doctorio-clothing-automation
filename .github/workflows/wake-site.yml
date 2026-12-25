@@ -9,7 +9,7 @@ concurrency:
 jobs:
   wake:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 150
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -28,6 +28,14 @@ jobs:
           const sleep = ms => new Promise(r => setTimeout(r, ms));
           (async () => {
             if (!site) throw new Error('Add the SITE_URL secret first');
+            // started between 2:00 and 3:00 PM Pakistan time (UTC+5): wait until exactly 3:00
+            const now = new Date();
+            const three = new Date(now); three.setUTCHours(10, 0, 10, 0);
+            const wait = three - now;
+            if (wait > 0 && wait <= 60 * 60000) {
+              console.log('waiting ' + Math.ceil(wait / 60000) + ' minutes until 3:00 PM');
+              await sleep(wait);
+            }
             const browser = await chromium.launch();
             const page = await browser.newPage();
             const open = () => page.goto(site + '/', { waitUntil: 'load', timeout: 90000 })
@@ -37,7 +45,7 @@ jobs:
             const url = site + '/wp-admin/admin-ajax.php?action=dda_tick';
             const start = Date.now();
             let answers = 0, idle = 0;
-            while (Date.now() - start < 35 * 60000) {
+            while (Date.now() - start < 60 * 60000) {
               try {
                 const text = await page.evaluate(async u => {
                   const r = await fetch(u + '&t=' + Date.now(),
@@ -50,7 +58,7 @@ jobs:
                 answers++;
                 console.log('jobs left: ' + j.left + ', last: ' + j.last);
                 idle = j.left === 0 ? idle + 1 : 0;
-                if (idle >= 4 && Date.now() - start > 5 * 60000) break;
+                if (idle >= 10 && Date.now() - start > 20 * 60000) break;
               } catch (e) {
                 console.log(e.message);
                 await open();
